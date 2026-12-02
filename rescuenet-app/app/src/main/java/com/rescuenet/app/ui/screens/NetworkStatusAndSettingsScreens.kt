@@ -11,6 +11,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.rescuenet.app.data.viewmodel.HomeViewModel
+import com.rescuenet.app.ui.components.MyNameField
 import com.rescuenet.app.ui.components.MyPhoneField
 import com.rescuenet.app.ui.components.NetworkStatusBanner
 
@@ -53,7 +54,9 @@ fun SettingsScreen(
             SettingsSwitchRow("High contrast", highContrast, onHighContrastChange)
 
             Spacer(Modifier.height(24.dp))
-            Text("My phone number", style = MaterialTheme.typography.titleLarge)
+            Text("About me (optional)", style = MaterialTheme.typography.titleLarge)
+            Spacer(Modifier.height(8.dp))
+            MyNameField()
             Spacer(Modifier.height(8.dp))
             MyPhoneField()
 

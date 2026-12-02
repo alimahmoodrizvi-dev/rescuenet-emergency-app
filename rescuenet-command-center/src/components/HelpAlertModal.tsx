@@ -68,7 +68,10 @@ export function HelpAlertModal({
           {incident.source === "relay" ? "relayed over the offline mesh" : "sent directly from the app"}
         </p>
 
-        <h3 style={{ margin: "12px 0 2px" }}>{incident.type.replace(/_/g, " ")}</h3>
+        {incident.reporter_name && (
+          <div style={{ fontSize: 20, fontWeight: 700, marginTop: 12 }}>{incident.reporter_name}</div>
+        )}
+        <h3 style={{ margin: incident.reporter_name ? "2px 0 2px" : "12px 0 2px" }}>{incident.type.replace(/_/g, " ")}</h3>
         <div style={{ fontSize: 13 }}>
           {incident.people_count} {incident.people_count === 1 ? "person" : "people"} affected
           {incident.injury_level && incident.injury_level !== "UNKNOWN" && <> · injury: {incident.injury_level.toLowerCase()}</>}

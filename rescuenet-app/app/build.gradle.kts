@@ -14,7 +14,7 @@ android {
     defaultConfig {
         applicationId = "com.rescuenet.app"
         minSdk = 26
-        targetSdk = 36
+        targetSdk = 37
         versionCode = 5
         versionName = "1.0.0"
     }

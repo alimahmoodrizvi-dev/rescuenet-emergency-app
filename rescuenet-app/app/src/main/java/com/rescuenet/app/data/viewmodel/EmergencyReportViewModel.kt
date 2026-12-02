@@ -1,15 +1,21 @@
 package com.rescuenet.app.data.viewmodel
 
+import android.content.Context
+import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.rescuenet.app.data.location.LocationProvider
 import com.rescuenet.app.data.model.*
 import com.rescuenet.app.data.repository.AiRepository
 import com.rescuenet.app.data.repository.IncidentRepository
+import com.rescuenet.app.data.media.PhotoProcessor
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import javax.inject.Inject
 
 sealed class ReportSendState {
@@ -35,6 +41,7 @@ class EmergencyReportViewModel @Inject constructor(
     private val incidentRepository: IncidentRepository,
     private val locationProvider: LocationProvider,
     private val aiRepository: AiRepository,
+    @ApplicationContext private val appContext: Context,
 ) : ViewModel() {
 
     private val _draft = MutableStateFlow(EmergencyReportDraft())
@@ -48,6 +55,47 @@ class EmergencyReportViewModel @Inject constructor(
 
     private val _capturedLocation = MutableStateFlow<com.rescuenet.app.data.location.DeviceLocation?>(null)
     val capturedLocation: StateFlow<com.rescuenet.app.data.location.DeviceLocation?> = _capturedLocation
+
+    // ---- Optional photo ----
+    // Kept here (not in the draft) because it is a few hundred KB of image data; it travels as its
+    // own queued item after the report, so the report itself never waits for it.
+    private val _photo = MutableStateFlow<ByteArray?>(null)
+    val photo: StateFlow<ByteArray?> = _photo
+
+    private val _photoBusy = MutableStateFlow(false)
+    val photoBusy: StateFlow<Boolean> = _photoBusy
+
+    private val _photoMessage = MutableStateFlow<String?>(null)
+    val photoMessage: StateFlow<String?> = _photoMessage
+
+    fun setPhotoMessage(message: String?) {
+        _photoMessage.value = message
+    }
+
+    /** Shrinks the picked/taken photo to a sendable size off the main thread, then attaches it. */
+    fun attachPhotoFromUri(uri: Uri) {
+        viewModelScope.launch {
+            _photoBusy.value = true
+            _photoMessage.value = null
+            val bytes = withContext(Dispatchers.IO) {
+                val result = PhotoProcessor.shrinkToJpeg(appContext, uri)
+                PhotoProcessor.clearTemporaryFiles(appContext)
+                result
+            }
+            if (bytes == null) {
+                _photoMessage.value = "Couldn't use that photo. Please try a different one."
+            } else {
+                _photo.value = bytes
+                _draft.value = _draft.value.copy(hasPhoto = true)
+            }
+            _photoBusy.value = false
+        }
+    }
+
+    fun removePhoto() {
+        _photo.value = null
+        _draft.value = _draft.value.copy(hasPhoto = false)
+    }
 
     fun setType(type: IncidentType) { _draft.value = _draft.value.copy(type = type) }
     fun setPeopleCount(count: Int) { _draft.value = _draft.value.copy(peopleCount = count.coerceAtLeast(1)) }
@@ -86,6 +134,7 @@ class EmergencyReportViewModel @Inject constructor(
                 draft = _draft.value,
                 aiSummary = merged,
                 location = _capturedLocation.value,
+                photoJpeg = _photo.value,
             )
 
             _sendState.value = if (isOffline) ReportSendState.QueuedOffline else ReportSendState.Synced
@@ -97,5 +146,7 @@ class EmergencyReportViewModel @Inject constructor(
         _aiSummary.value = null
         _sendState.value = ReportSendState.Idle
         _capturedLocation.value = null
+        _photo.value = null
+        _photoMessage.value = null
     }
 }

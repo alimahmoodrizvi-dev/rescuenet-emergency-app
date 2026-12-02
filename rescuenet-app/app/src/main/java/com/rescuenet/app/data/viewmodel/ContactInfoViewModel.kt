@@ -2,6 +2,7 @@ package com.rescuenet.app.data.viewmodel
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.rescuenet.app.data.model.PersonNames
 import com.rescuenet.app.data.model.PhoneNumbers
 import com.rescuenet.app.data.settings.SettingsDataStore
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -20,6 +21,15 @@ class ContactInfoViewModel @Inject constructor(
     /** null until the saved value has been read, so the field isn't seeded with a false blank. */
     val myPhone: StateFlow<String?> = settings.myPhone
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    /** The name shown to rescuers; null until the saved value has been read. */
+    val myName: StateFlow<String?> = settings.myName
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    /** Saved tidied up; blank clears it. */
+    fun saveName(raw: String) {
+        viewModelScope.launch { settings.setMyName(PersonNames.clean(raw) ?: "") }
+    }
 
     /** Blank clears the saved number; a valid number is saved cleaned-up; anything else is ignored
      *  (the field shows an error and keeps what was saved before). */

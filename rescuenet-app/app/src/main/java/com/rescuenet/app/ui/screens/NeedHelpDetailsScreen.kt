@@ -16,6 +16,7 @@ import androidx.compose.ui.unit.dp
 import com.rescuenet.app.data.model.InjuryLevel
 import com.rescuenet.app.data.model.ResourceNeed
 import com.rescuenet.app.data.viewmodel.EmergencyReportViewModel
+import com.rescuenet.app.ui.components.MyNameField
 import com.rescuenet.app.ui.components.MyPhoneField
 
 private fun injuryLabel(level: InjuryLevel) = when (level) {
@@ -99,7 +100,9 @@ fun NeedHelpDetailsScreen(
 
             // So rescuers can call you back. Optional — it never stops a report from being sent.
             Spacer(Modifier.height(20.dp))
-            Text("Can rescuers call you?", style = MaterialTheme.typography.titleMedium)
+            Text("Who are you? (optional)", style = MaterialTheme.typography.titleMedium)
+            Spacer(Modifier.height(8.dp))
+            MyNameField()
             Spacer(Modifier.height(8.dp))
             MyPhoneField()
         }

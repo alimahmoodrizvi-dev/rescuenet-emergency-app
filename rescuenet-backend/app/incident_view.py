@@ -1,19 +1,20 @@
-"""Builds IncidentResponse objects — the single place phone numbers and "the reporter says
-they're safe" are added.
+"""Builds IncidentResponse objects — the single place a reporter's private details are added.
 
-Privacy rule: a reporter's phone number is only ever included when `reveal_private=True`, and
-that is only passed for (a) authenticated Command Center staff over REST or (b) the staff-only
-live websocket. Every response a citizen's device can receive is built with reveal_private=False
-and so carries no phone number and no status information about anyone.
+Privacy rule: the reporter's phone number, name, attached photos and "I'm safe" status are only
+ever included when `reveal_private=True`, and that is only passed for (a) authenticated Command
+Center staff over REST or (b) staff connections on the live websocket. Every response a citizen's
+device or an anonymous visitor can receive is built with reveal_private=False and carries none
+of them.
 """
 from __future__ import annotations
 
+from collections import defaultdict
 from typing import Iterable, Optional
 
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
-from app.models import EmergencyIncident, SafetyStatusUpdate, User, UserRole
+from app.models import EmergencyIncident, IncidentPhoto, SafetyStatusUpdate, User, UserRole
 from app.schemas import IncidentResponse
 
 # Roles that log in to the Command Center dashboard.
@@ -27,9 +28,23 @@ def build_responses(db: Session, incidents: Iterable[EmergencyIncident], *, reve
     if not reveal_private:
         for response in responses:
             response.reporter_phone = None
+            response.reporter_name = None
+            response.photo_ids = []
         return responses
     if not incidents:
         return responses
+
+    # Photo ids only (one query that never loads the image bytes).
+    photo_ids: dict[str, list[str]] = defaultdict(list)
+    for incident_id, photo_id in (
+        db.query(IncidentPhoto.incident_id, IncidentPhoto.id)
+        .filter(IncidentPhoto.incident_id.in_([i.id for i in incidents]))
+        .order_by(IncidentPhoto.created_at)
+        .all()
+    ):
+        photo_ids[incident_id].append(photo_id)
+    for incident, response in zip(incidents, responses):
+        response.photo_ids = photo_ids.get(incident.id, [])
 
     # What each reporter has said about themselves most recently. An incident is matched to its
     # reporter by device AND by phone number: a report relayed over the mesh is credited to the

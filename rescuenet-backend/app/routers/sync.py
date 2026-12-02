@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
-from app import incident_view, safety_service
+from app import incident_view, photos, safety_service
 from app.auth import get_current_user
 from app.database import get_db
 from app.models import EmergencyIncident, User
@@ -26,6 +26,7 @@ async def sync_batch(
     accepted = duplicates = rejected = 0
     created: list[EmergencyIncident] = []
     safety_outcomes: list[safety_service.SafetyOutcome] = []
+    photo_incidents: list[EmergencyIncident] = []
 
     for item in req.items:
         try:
@@ -52,6 +53,7 @@ async def sync_batch(
                     # be carrying someone else's report over the mesh, and it must not inherit
                     # that person's phone number.
                     reporter_phone=incident_req.reporter_phone,
+                    reporter_name=incident_req.reporter_name,
                     source="relay",  # arrived via the batch/mesh path, not a direct live POST
                 )
                 db.add(incident)
@@ -63,6 +65,21 @@ async def sync_batch(
                 status_req = SafetyStatusRequest.model_validate(item.payload)
                 safety_outcomes.append(safety_service.apply_status(db, current_user, status_req))
                 accepted += 1
+            elif item.entity_type == "incident_photo":
+                result, incident = photos.store_photo(
+                    db, str(item.payload.get("event_uuid", "")), item.payload.get("image_base64")
+                )
+                if result == photos.PhotoResult.NO_INCIDENT:
+                    # The report this photo belongs to hasn't reached us yet. Counting it as
+                    # rejected makes the phone keep it queued and try again after the report.
+                    rejected += 1
+                elif result == photos.PhotoResult.STORED:
+                    accepted += 1
+                    photo_incidents.append(incident)
+                else:
+                    # Unusable image, a copy we already have, or the incident is full: retrying can
+                    # never change that, so don't make the phone retry forever.
+                    duplicates += 1
             else:
                 rejected += 1
         except Exception:
@@ -76,6 +93,9 @@ async def sync_batch(
     for incident in created:
         db.refresh(incident)
         await incident_view.broadcast_incident(db, "incident_created", incident)
+    for incident in photo_incidents:
+        db.refresh(incident)
+        await incident_view.broadcast_incident(db, "incident_updated", incident)
     for outcome in safety_outcomes:
         await safety_service.broadcast_outcome(db, outcome)
 

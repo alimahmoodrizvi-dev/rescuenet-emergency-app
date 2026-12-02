@@ -161,6 +161,23 @@ export const api = {
 
   listSafetyCheckins: () => request<SafetyCheckin[]>("/api/safety/checkins"),
 
+  // Erases one person's check-in data (operators and administrators).
+  deleteCheckin: (userId: string) =>
+    request<{ deleted: number }>(`/api/safety/checkins/${userId}`, { method: "DELETE" }),
+
+  // Erases everyone's check-in data (administrators only).
+  clearCheckins: () => request<{ deleted: number; people: number }>("/api/safety/checkins", { method: "DELETE" }),
+
+  // Photos are only served to logged-in staff, so they're fetched with the token and shown from a blob.
+  fetchIncidentPhoto: async (incidentId: string, photoId: string): Promise<Blob> => {
+    const token = getToken();
+    const response = await fetch(`${getBaseUrl()}/api/incidents/${incidentId}/photos/${photoId}`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    });
+    if (!response.ok) throw new ApiError(response.status, "Photo unavailable");
+    return response.blob();
+  },
+
   dashboardStatistics: () => request<DashboardStatistics>("/api/dashboard/statistics"),
 };
 

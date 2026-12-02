@@ -20,6 +20,8 @@ logger = logging.getLogger("rescuenet.migrations")
 ADDED_COLUMNS: list[tuple[str, str, str]] = [
     ("emergency_incidents", "reporter_phone", "VARCHAR"),
     ("users", "phone", "VARCHAR"),
+    ("emergency_incidents", "reporter_name", "VARCHAR"),
+    ("users", "display_name", "VARCHAR"),
 ]
 
 

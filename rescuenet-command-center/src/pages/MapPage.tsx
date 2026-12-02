@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { CircleMarker, Circle, MapContainer, Marker, Popup, TileLayer, useMap, useMapEvents } from "react-leaflet";
+import { CircleMarker, Circle, MapContainer, Marker, Popup, Tooltip, TileLayer, useMap, useMapEvents } from "react-leaflet";
 import { useLocation } from "react-router-dom";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
@@ -431,6 +431,7 @@ export function MapPage({
         {located.map((i) => {
           const popup = (
             <Popup>
+              {i.reporter_name && <div style={{ fontSize: 15, fontWeight: 700 }}>{i.reporter_name}</div>}
               <strong>{i.type.replace("_", " ")}</strong> — {i.severity ?? "unanalyzed"}
               <br />
               {i.people_count} people · {i.status.replace("_", " ")}
@@ -467,6 +468,10 @@ export function MapPage({
               : i.severity ? severityColor[i.severity] ?? UNRATED_PULSE_COLOR : UNRATED_PULSE_COLOR;
             return (
               <Marker key={i.id} position={[i.latitude as number, i.longitude as number]} icon={pulseIcon(color)}>
+                {/* The name floats beside the blinking dot so a coordinator can see *who* at a glance. */}
+                {i.reporter_name && (
+                  <Tooltip permanent direction="top" offset={[0, -12]}>{i.reporter_name}</Tooltip>
+                )}
                 {popup}
               </Marker>
             );

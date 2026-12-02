@@ -40,6 +40,9 @@ export interface IncidentResponse {
   updated_at: string;
   // Only present for logged-in staff; always null for anyone else.
   reporter_phone: string | null;
+  reporter_name: string | null;
+  // Ids of photos the reporter attached (staff only; fetch each via api.fetchIncidentPhoto).
+  photo_ids: string[];
   // What the reporter said about themselves since asking for help ("SAFE"), and when.
   reporter_status: string | null;
   reporter_status_at: string | null;

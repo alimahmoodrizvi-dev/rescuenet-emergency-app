@@ -33,3 +33,19 @@ def lenient_float(value: Any) -> Optional[float]:
     if isinstance(value, (int, float)):
         return float(value)
     return None
+
+
+_CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f\u200b-\u200f\u2028-\u202e\u2066-\u2069]")
+MAX_NAME_LENGTH = 60
+
+
+def normalize_name(raw: Any) -> Optional[str]:
+    """The name a person typed, tidied up: control and invisible direction-changing characters
+    removed, runs of whitespace collapsed, length capped. Anything that isn't text, or is empty
+    after tidying, becomes None. Never raises — a bad name must not block a report either."""
+    if raw is None or not isinstance(raw, str):
+        return None
+    # Line breaks and tabs become spaces *first* (so "Ali\nKhan" stays two words), and only then are
+    # the remaining control / invisible characters dropped.
+    cleaned = _CONTROL.sub("", re.sub(r"\s+", " ", raw)).strip()
+    return cleaned[:MAX_NAME_LENGTH].strip() or None

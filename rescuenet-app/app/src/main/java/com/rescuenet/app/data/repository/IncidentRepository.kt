@@ -33,6 +33,7 @@ class IncidentRepository @Inject constructor(
         draft: EmergencyReportDraft,
         aiSummary: AiIncidentSummary?,
         location: com.rescuenet.app.data.location.DeviceLocation?,
+        photoJpeg: ByteArray? = null,
     ): String {
         val eventUuid = draft.id.ifBlank { UUID.randomUUID().toString() }
         val now = System.currentTimeMillis()
@@ -60,7 +61,8 @@ class IncidentRepository @Inject constructor(
 
         // The number the person chose to share so rescuers can call them back (blank = none).
         val reporterPhone = settingsDataStore.myPhone.first().ifBlank { null }
-        val payload = buildJsonPayload(entity, reporterPhone)
+        val reporterName = com.rescuenet.app.data.model.PersonNames.clean(settingsDataStore.myName.first())
+        val payload = buildJsonPayload(entity, reporterPhone, reporterName)
         syncQueueDao.enqueue(
             SyncQueueEntity(
                 eventUuid = eventUuid,
@@ -70,6 +72,21 @@ class IncidentRepository @Inject constructor(
                 createdAtEpochMs = now,
             )
         )
+
+        // A photo, if the person attached one, is queued as its own item right behind the report —
+        // never inside it. It is far bigger than the report, so it must not slow down or risk the
+        // report, and (being large) it does not go over the mesh. The `+ 1` keeps it after the report.
+        if (photoJpeg != null) {
+            syncQueueDao.enqueue(
+                SyncQueueEntity(
+                    eventUuid = "$eventUuid-photo",
+                    entityType = "incident_photo",
+                    entityId = eventUuid,
+                    payloadJson = buildPhotoPayloadJson(eventUuid, photoJpeg),
+                    createdAtEpochMs = now + 1,
+                )
+            )
+        }
 
         offlineQueueManager.scheduleSyncAsSoonAsOnline()
 
@@ -85,7 +102,7 @@ class IncidentRepository @Inject constructor(
     suspend fun getSyncState(eventUuid: String): SyncState? =
         incidentDao.getByUuid(eventUuid)?.syncState
 
-    private fun buildJsonPayload(entity: IncidentEntity, reporterPhone: String?): String =
+    private fun buildJsonPayload(entity: IncidentEntity, reporterPhone: String?, reporterName: String?): String =
         buildIncidentPayloadJson(
             eventUuid = entity.eventUuid,
             type = entity.type.name,
@@ -97,5 +114,6 @@ class IncidentRepository @Inject constructor(
             longitude = entity.longitude,
             locationAccuracyM = entity.locationAccuracyM,
             reporterPhone = reporterPhone,
+            reporterName = reporterName,
         )
 }

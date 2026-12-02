@@ -8,7 +8,7 @@ import uuid
 from datetime import datetime, timezone
 
 from sqlalchemy import (
-    Boolean, Column, DateTime, Enum as SAEnum, Float, ForeignKey, Integer, String, Text,
+    Boolean, Column, DateTime, Enum as SAEnum, Float, ForeignKey, Integer, LargeBinary, String, Text,
 )
 from sqlalchemy.orm import relationship
 
@@ -134,6 +134,10 @@ class User(Base):
     # Raw number, only ever filled in when the person chose to share it with rescuers (so the
     # Command Center can call them back). Never exposed by a public endpoint; see incident_view.py.
     phone = Column(String, nullable=True)
+    # What the person calls themselves, shared the same optional way as `phone`. Deliberately NOT
+    # stored in `name`: org-login looks accounts up by `name`, so letting a citizen choose it could
+    # shadow a real staff username.
+    display_name = Column(String, nullable=True)
     name = Column(String, nullable=True)
     role = Column(SAEnum(UserRole), nullable=False, default=UserRole.CITIZEN)
     language_pref = Column(String, default="en")
@@ -190,6 +194,8 @@ class EmergencyIncident(Base):
     # Snapshot of the number the reporter shared *at the time of this report*, so responders
     # can call them back about this specific incident even if the number later changes.
     reporter_phone = Column(String, nullable=True)
+    # Same idea: the name the reporter gave at the time of this report.
+    reporter_name = Column(String, nullable=True)
 
     status = Column(SAEnum(IncidentStatus), default=IncidentStatus.OPEN)
     source = Column(String, default="app")  # "app" | "relay" | "manual"
@@ -201,6 +207,22 @@ class EmergencyIncident(Base):
     updates = relationship("IncidentUpdate", back_populates="incident", cascade="all, delete-orphan")
     assignments = relationship("ResourceAssignment", back_populates="incident", cascade="all, delete-orphan")
     ai_analysis = relationship("AIAnalysis", back_populates="incident", uselist=False, cascade="all, delete-orphan")
+    photos = relationship("IncidentPhoto", back_populates="incident", cascade="all, delete-orphan")
+
+
+class IncidentPhoto(Base):
+    """A photo the reporter attached to their help request. Stored in the database (not on disk)
+    because the app server's disk is wiped on every deploy, whereas the database persists.
+    Only ever served to logged-in staff; deleted together with its incident."""
+    __tablename__ = "incident_photos"
+
+    id = Column(String, primary_key=True, default=gen_uuid)
+    incident_id = Column(String, ForeignKey("emergency_incidents.id"), nullable=False, index=True)
+    content_type = Column(String, nullable=False, default="image/jpeg")
+    data = Column(LargeBinary, nullable=False)
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None))
+
+    incident = relationship("EmergencyIncident", back_populates="photos")
 
 
 class IncidentUpdate(Base):

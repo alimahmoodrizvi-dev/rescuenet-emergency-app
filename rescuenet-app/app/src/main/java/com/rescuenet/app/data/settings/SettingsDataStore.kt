@@ -33,6 +33,7 @@ class SettingsDataStore @Inject constructor(
         val HIGH_CONTRAST = booleanPreferencesKey("high_contrast")
         val BACKEND_BASE_URL = stringPreferencesKey("backend_base_url")
         val MY_PHONE = stringPreferencesKey("my_phone")
+        val MY_NAME = stringPreferencesKey("my_name")
     }
 
     val settings: Flow<AppSettings> = context.dataStore.data.map { prefs ->
@@ -46,6 +47,14 @@ class SettingsDataStore @Inject constructor(
 
     /** The number the user chose to share with rescuers so they can call them back. Empty if none. */
     val myPhone: Flow<String> = context.dataStore.data.map { prefs -> prefs[Keys.MY_PHONE] ?: "" }
+
+    /** The name the user chose to show rescuers alongside their requests. Empty if none. */
+    val myName: Flow<String> = context.dataStore.data.map { prefs -> prefs[Keys.MY_NAME] ?: "" }
+
+    /** Stores an already-tidied name; a blank value removes it. */
+    suspend fun setMyName(value: String) = context.dataStore.edit {
+        if (value.isBlank()) it.remove(Keys.MY_NAME) else it[Keys.MY_NAME] = value
+    }
 
     /** Stores an already-normalised number; a blank value removes it. */
     suspend fun setMyPhone(value: String) = context.dataStore.edit {

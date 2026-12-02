@@ -58,6 +58,11 @@ function AuthenticatedApp({ role, onLogout }: { role: string | null; onLogout: (
       const checkin = msg.data as SafetyCheckin;
       setCheckins((prev) => [checkin, ...prev.filter((c) => c.user_id !== checkin.user_id)]);
       setToasts((prev) => [...prev.filter((t) => t.user_id !== checkin.user_id), checkin]);
+    } else if (msg.event === "safety_deleted") {
+      // Staff erased someone's (or everyone's) check-in data: drop it from this screen too.
+      const { user_ids, cleared_all } = msg.data as { user_ids: string[]; cleared_all: boolean };
+      setCheckins((prev) => (cleared_all ? [] : prev.filter((c) => !user_ids.includes(c.user_id))));
+      setToasts((prev) => (cleared_all ? [] : prev.filter((t) => !user_ids.includes(t.user_id))));
     } else if (msg.event === "incident_deleted") {
       const { id } = msg.data as { id: string };
       setIncidents((prev) => prev.filter((i) => i.id !== id));
@@ -80,6 +85,11 @@ function AuthenticatedApp({ role, onLogout }: { role: string | null; onLogout: (
     setAlertQueue((prev) => prev.filter((i) => i.id !== id));
   }
 
+  function removeCheckins(userIds: string[], all: boolean) {
+    setCheckins((prev) => (all ? [] : prev.filter((c) => !userIds.includes(c.user_id))));
+    setToasts((prev) => (all ? [] : prev.filter((t) => !userIds.includes(t.user_id))));
+  }
+
   function dismissToast(userId: string) {
     setToasts((prev) => prev.filter((t) => t.user_id !== userId));
   }
@@ -99,7 +109,7 @@ function AuthenticatedApp({ role, onLogout }: { role: string | null; onLogout: (
               path="/incidents"
               element={<IncidentsPage incidents={incidents} onIncidentUpdated={handleIncidentUpdated} onIncidentDeleted={handleIncidentDeleted} />}
             />
-            <Route path="/safety" element={<SafetyPage checkins={checkins} />} />
+            <Route path="/safety" element={<SafetyPage checkins={checkins} role={role ?? ""} onRemoved={removeCheckins} />} />
             <Route path="/clusters" element={<ClustersPage />} />
             <Route path="/resources" element={<ResourcesPage />} />
             <Route path="/alerts" element={<AlertsPage />} />

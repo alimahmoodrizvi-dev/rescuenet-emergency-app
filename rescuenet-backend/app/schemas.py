@@ -4,7 +4,7 @@ from typing import Optional
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from app.phone import lenient_float, normalize_phone
+from app.phone import lenient_float, normalize_name, normalize_phone
 from app.models import (
     AlertSeverity, IncidentStatus, IncidentType, InjuryLevel, ResourceStatus,
     ResourceType, SafetyStatus, Severity, UserRole,
@@ -54,6 +54,8 @@ class IncidentCreateRequest(BaseModel):
     source: str = "app"
     # Optional number the reporter chose to share so rescuers can call them back.
     reporter_phone: Optional[str] = None
+    # Optional name the reporter chose to give, shown to rescuers next to the report.
+    reporter_name: Optional[str] = None
 
     # A report must never be rejected over its optional extras. Older app builds send the TEXT
     # "unknown" for latitude/longitude when they have no GPS fix, which used to fail validation,
@@ -67,6 +69,12 @@ class IncidentCreateRequest(BaseModel):
     @classmethod
     def _clean_phone(cls, value):
         return normalize_phone(value)
+
+
+    @field_validator("reporter_name", mode="before")
+    @classmethod
+    def _clean_reporter_name(cls, value):
+        return normalize_name(value)
 
 
 class IncidentUpdateRequest(BaseModel):
@@ -92,6 +100,10 @@ class IncidentResponse(ORMBase):
     # Staff-only fields. Always None on any response a citizen's device can receive; filled in
     # by incident_view.build_responses() for authenticated Command Center staff.
     reporter_phone: Optional[str] = None
+    reporter_name: Optional[str] = None
+    # Ids of photos attached to the report (fetch each via GET /api/incidents/{id}/photos/{photo_id},
+    # staff only). Always empty for anyone who isn't logged-in staff.
+    photo_ids: list[str] = []
     # What the reporter said about themselves *since* this report ("SAFE"), and when.
     reporter_status: Optional[str] = None
     reporter_status_at: Optional[datetime] = None
@@ -106,6 +118,7 @@ class SafetyStatusRequest(BaseModel):
     latitude: Optional[float] = None
     longitude: Optional[float] = None
     phone: Optional[str] = None
+    name: Optional[str] = None
 
     @field_validator("latitude", "longitude", mode="before")
     @classmethod
@@ -116,6 +129,11 @@ class SafetyStatusRequest(BaseModel):
     @classmethod
     def _clean_phone(cls, value):
         return normalize_phone(value)
+
+    @field_validator("name", mode="before")
+    @classmethod
+    def _clean_name(cls, value):
+        return normalize_name(value)
 
 
 class SafetyCheckinResponse(BaseModel):

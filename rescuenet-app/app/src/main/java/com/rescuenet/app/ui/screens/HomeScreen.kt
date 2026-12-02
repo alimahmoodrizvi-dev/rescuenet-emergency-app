@@ -44,6 +44,54 @@ fun HomeScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 
+    // "I'm safe" tells rescuers they can stop looking for you, so a stray tap must never be enough:
+    // it takes two deliberate confirmations. 0 = nothing showing, 1 = first question, 2 = final check.
+    var safeConfirmStep by remember { mutableStateOf(0) }
+
+    val sendImSafe: () -> Unit = {
+        onImSafe()
+        // Without this the tap looked like it did nothing: the status is saved to a
+        // row that isn't shown anywhere, so say plainly what just happened.
+        scope.launch {
+            snackbarHostState.showSnackbar(
+                if (networkStatus.internetConnected) {
+                    "Marked safe. Sending your status now."
+                } else {
+                    "Marked safe. Saved on this phone — it will be sent as soon as you're back online."
+                }
+            )
+        }
+    }
+
+    if (safeConfirmStep == 1) {
+        AlertDialog(
+            onDismissRequest = { safeConfirmStep = 0 },
+            title = { Text("Are you safe?") },
+            text = { Text("Only continue if you are out of danger and no longer need help.") },
+            confirmButton = { TextButton(onClick = { safeConfirmStep = 2 }) { Text("Yes, I'm safe") } },
+            dismissButton = { TextButton(onClick = { safeConfirmStep = 0 }) { Text("Cancel") } },
+        )
+    }
+    if (safeConfirmStep == 2) {
+        AlertDialog(
+            onDismissRequest = { safeConfirmStep = 0 },
+            title = { Text("Please confirm") },
+            text = {
+                Text(
+                    "Rescuers will be told you are safe and may stop looking for you. " +
+                        "Do you want to send this now?"
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    safeConfirmStep = 0
+                    sendImSafe()
+                }) { Text("Confirm — I'm safe") }
+            },
+            dismissButton = { TextButton(onClick = { safeConfirmStep = 0 }) { Text("Go back") } },
+        )
+    }
+
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
@@ -79,22 +127,7 @@ fun HomeScreen(
 
             Spacer(Modifier.height(20.dp))
 
-            ImSafeButton(
-                onClick = {
-                    onImSafe()
-                    // Without this the tap looked like it did nothing: the status is saved to a
-                    // row that isn't shown anywhere, so say plainly what just happened.
-                    scope.launch {
-                        snackbarHostState.showSnackbar(
-                            if (networkStatus.internetConnected) {
-                                "Marked safe. Sending your status now."
-                            } else {
-                                "Marked safe. Saved on this phone — it will be sent as soon as you're back online."
-                            }
-                        )
-                    }
-                }
-            )
+            ImSafeButton(onClick = { safeConfirmStep = 1 })
 
             MyStatusLine(myStatus)
 

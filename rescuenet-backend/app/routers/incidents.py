@@ -1,14 +1,14 @@
 from datetime import datetime, timezone
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy.orm import Session
 
 from app import incident_view
 from app.auth import get_current_user, optional_current_user, require_roles
 from app.database import get_db
 from app.models import (
-    EmergencyIncident, IncidentStatus, IncidentType, IncidentUpdate, Severity, User, UserRole,
+    EmergencyIncident, IncidentPhoto, IncidentStatus, IncidentType, IncidentUpdate, Severity, User, UserRole,
 )
 from app.schemas import IncidentCreateRequest, IncidentResponse, IncidentUpdateRequest
 from app.websocket import manager
@@ -43,10 +43,13 @@ async def create_incident(
         location_accuracy_m=req.location_accuracy_m,
         source=req.source,
         reporter_phone=req.reporter_phone,
+        reporter_name=req.reporter_name,
     )
     db.add(incident)
     if req.reporter_phone and req.source == "app":
         current_user.phone = req.reporter_phone  # the device itself shared its own number
+    if req.reporter_name and req.source == "app":
+        current_user.display_name = req.reporter_name
     db.commit()
     db.refresh(incident)
 
@@ -92,6 +95,32 @@ def get_incident(
     if incident is None:
         raise HTTPException(status_code=404, detail="Incident not found")
     return incident_view.build_response(db, incident, reveal_private=incident_view.is_staff(viewer))
+
+
+@router.get("/{incident_id}/photos/{photo_id}")
+def get_incident_photo(
+    incident_id: str,
+    photo_id: str,
+    current_user: User = Depends(require_roles(*incident_view.STAFF_ROLES)),
+    db: Session = Depends(get_db),
+):
+    """The image bytes of a photo attached to a help request. Staff only — a photo of a person
+    in distress is never served to the public or to another citizen's device."""
+    photo = (
+        db.query(IncidentPhoto)
+        .filter(IncidentPhoto.id == photo_id, IncidentPhoto.incident_id == incident_id)
+        .first()
+    )
+    if photo is None:
+        raise HTTPException(status_code=404, detail="Photo not found")
+    return Response(
+        content=photo.data,
+        media_type=photo.content_type,
+        headers={
+            "Cache-Control": "private, max-age=3600",   # never stored by shared caches
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
 
 
 @router.delete("/{incident_id}", status_code=status.HTTP_204_NO_CONTENT)

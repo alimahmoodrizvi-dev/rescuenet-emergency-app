@@ -81,13 +81,14 @@ class FamilyRepository @Inject constructor(
         // The person's own number, so the Command Center can match this "I'm safe" to the help
         // request they sent earlier (and call them). Re-validated before it is sent.
         val phone = PhoneNumbers.normalize(settingsDataStore.myPhone.first())
+        val name = com.rescuenet.app.data.model.PersonNames.clean(settingsDataStore.myName.first())
 
         syncQueueDao.enqueue(
             SyncQueueEntity(
                 eventUuid = UUID.randomUUID().toString(),
                 entityType = "safety_status",
                 entityId = "self",
-                payloadJson = buildSafePayloadJson(now, location?.latitude, location?.longitude, phone),
+                payloadJson = buildSafePayloadJson(now, location?.latitude, location?.longitude, phone, name),
                 createdAtEpochMs = now,
             )
         )

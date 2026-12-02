@@ -12,8 +12,10 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.hilt.navigation.compose.hiltViewModel
+import com.rescuenet.app.data.model.PersonNames
 import com.rescuenet.app.data.model.PhoneNumbers
 import com.rescuenet.app.data.viewmodel.ContactInfoViewModel
 
@@ -56,6 +58,41 @@ fun MyPhoneField(
         isError = invalid,
         singleLine = true,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+        modifier = modifier.fillMaxWidth(),
+    )
+}
+
+/**
+ * "My name" — saved as you type and sent with help requests and "I'm safe" updates, so rescuers
+ * know who they are looking for. Optional: leaving it blank never blocks a report.
+ */
+@Composable
+fun MyNameField(
+    modifier: Modifier = Modifier,
+    viewModel: ContactInfoViewModel = hiltViewModel(),
+) {
+    val saved by viewModel.myName.collectAsState()
+    var text by rememberSaveable { mutableStateOf("") }
+    var seeded by rememberSaveable { mutableStateOf(false) }
+
+    LaunchedEffect(saved) {
+        val current = saved
+        if (!seeded && current != null) {
+            text = current
+            seeded = true
+        }
+    }
+
+    OutlinedTextField(
+        value = text,
+        onValueChange = {
+            text = it.take(PersonNames.MAX_LENGTH)
+            viewModel.saveName(text)
+        },
+        label = { Text("My name (optional)") },
+        supportingText = { Text("Shown to rescuers with your help request, so they know who you are.") },
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
         modifier = modifier.fillMaxWidth(),
     )
 }

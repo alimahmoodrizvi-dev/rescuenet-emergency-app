@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { api } from "../api/client";
 import { useNavigate } from "react-router-dom";
 import { CallButton, PhoneLink, formatUtcTime } from "../components/PhoneLink";
 import type { CheckinStatus, SafetyCheckin } from "../api/types";
@@ -20,8 +21,51 @@ function StatusPill({ status }: { status: CheckinStatus }) {
 
 // People who used the mobile app's "I'm safe" button, newest first, with the phone number they
 // chose to share so staff can reach them.
-export function SafetyPage({ checkins }: { checkins: SafetyCheckin[] }) {
+export function SafetyPage({
+  checkins, role, onRemoved,
+}: {
+  checkins: SafetyCheckin[];
+  role: string;
+  onRemoved: (userIds: string[], all: boolean) => void;
+}) {
   const [filter, setFilter] = useState<"ALL" | CheckinStatus>("ALL");
+  // Deleting people's data is limited to operators and administrators; clearing *everyone's* to administrators.
+  const canDelete = role === "RESCUE_OPERATOR" || role === "COMMAND_CENTER_ADMIN";
+  const isAdmin = role === "COMMAND_CENTER_ADMIN";
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  async function remove(c: SafetyCheckin) {
+    if (!confirm(
+      `Delete ${c.label}'s check-in data?\n\nThis removes their safe / needs-help status, the phone number and name ` +
+      `saved with it, and the "marked themselves safe" note on their incidents. The incidents themselves stay. ` +
+      `This can't be undone.`
+    )) return;
+    setBusyId(c.user_id);
+    setError(null);
+    try {
+      await api.deleteCheckin(c.user_id);
+      onRemoved([c.user_id], false);
+    } catch {
+      setError("Couldn't delete that check-in. You need the Rescue Operator or Admin role.");
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function clearAll() {
+    if (!confirm(`Delete ALL ${checkins.length} check-ins?\n\nEveryone's safe / needs-help status, phone numbers and names will be erased. This can't be undone.`)) return;
+    setBusyId("all");
+    setError(null);
+    try {
+      await api.clearCheckins();
+      onRemoved([], true);
+    } catch {
+      setError("Couldn't clear the check-ins. Only an Admin can do that.");
+    } finally {
+      setBusyId(null);
+    }
+  }
   const navigate = useNavigate();
 
   const shown = useMemo(
@@ -34,7 +78,13 @@ export function SafetyPage({ checkins }: { checkins: SafetyCheckin[] }) {
     <div>
       <div className="page-header">
         <h1>Safe check-ins</h1>
+        {isAdmin && checkins.length > 0 && (
+          <button className="btn" style={{ color: "#d8261c" }} disabled={busyId !== null} onClick={clearAll}>
+            Clear all
+          </button>
+        )}
       </div>
+      {error && <p className="error-text">{error}</p>}
 
       <div className="grid stat-grid">
         <div className="stat-card">
@@ -70,6 +120,7 @@ export function SafetyPage({ checkins }: { checkins: SafetyCheckin[] }) {
               <th>Open incident</th>
               <th>Location</th>
               <th></th>
+              <th></th>
             </tr>
           </thead>
           <tbody>
@@ -94,11 +145,23 @@ export function SafetyPage({ checkins }: { checkins: SafetyCheckin[] }) {
                   )}
                 </td>
                 <td><CallButton phone={c.phone} small /></td>
+                <td>
+                  {canDelete && (
+                    <button
+                      className="btn"
+                      style={{ fontSize: 12, color: "#d8261c" }}
+                      disabled={busyId !== null}
+                      onClick={() => remove(c)}
+                    >
+                      Delete
+                    </button>
+                  )}
+                </td>
               </tr>
             ))}
             {shown.length === 0 && (
               <tr>
-                <td colSpan={7} style={{ textAlign: "center", color: "var(--text-dim)", padding: 24 }}>
+                <td colSpan={8} style={{ textAlign: "center", color: "var(--text-dim)", padding: 24 }}>
                   No check-ins yet. They appear here the moment someone taps "I'm safe" in the app.
                 </td>
               </tr>

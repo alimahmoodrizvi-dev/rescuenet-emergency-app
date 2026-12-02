@@ -1,9 +1,10 @@
-"""Recording "I'm safe" (and other self-reported status) so the Command Center can see it.
+"""Recording "I'm safe" (and other self-reported status) so the Command Center can see it —
+and deleting that data again when staff ask for it.
 
 Used by both entry points — the direct POST /api/safety-status and the offline sync batch — so
-they behave identically: store the update, remember the person's phone number, and for "SAFE"
-leave a note on every not-yet-closed incident that person reported, so a coordinator looking at
-that incident sees straight away that the person says they are safe.
+they behave identically: store the update, remember the person's phone number and name, and for
+"SAFE" leave a note on every not-yet-closed incident that person reported, so a coordinator
+looking at that incident sees straight away that the person says they are safe.
 """
 from __future__ import annotations
 
@@ -34,6 +35,14 @@ class SafetyOutcome:
     incident_ids: list[str] = field(default_factory=list)
 
 
+@dataclass
+class DeleteOutcome:
+    user_ids: list[str]
+    incident_ids: list[str]
+    deleted: int                 # how many check-in records were removed
+    cleared_all: bool = False
+
+
 def _naive_now() -> datetime:
     return datetime.now(timezone.utc).replace(tzinfo=None)
 
@@ -49,6 +58,8 @@ def _reporter_incidents(db: Session, user: User):
 def apply_status(db: Session, user: User, req: SafetyStatusRequest) -> SafetyOutcome:
     if req.phone:
         user.phone = req.phone
+    if req.name:
+        user.display_name = req.name  # never `user.name`: org-login looks accounts up by that
 
     previous = (
         db.query(SafetyStatusUpdate)
@@ -87,7 +98,7 @@ def apply_status(db: Session, user: User, req: SafetyStatusRequest) -> SafetyOut
 
 
 def _label(user: User) -> str:
-    return user.name or f"Device user {user.id[-4:]}"
+    return user.display_name or user.name or f"Device user {user.id[-4:]}"
 
 
 def _checkin(user: User, update: SafetyStatusUpdate, open_incident: Optional[EmergencyIncident]) -> SafetyCheckinResponse:
@@ -143,6 +154,66 @@ def list_checkins(db: Session, limit: int = 500) -> list[SafetyCheckinResponse]:
     return result
 
 
+# ----------------------------------------------------------------------------- deleting check-in data
+
+def _all_reporter_incident_ids(db: Session, users: list[User]) -> list[str]:
+    """Every incident (open or closed) reported by these people — they all show the person's
+    "marked safe" badge, so all of them need refreshing when that data goes."""
+    ids = {u.id for u in users}
+    phones = {u.phone for u in users if u.phone}
+    conditions = [EmergencyIncident.reporter_id.in_(ids)] if ids else []
+    if phones:
+        conditions.append(EmergencyIncident.reporter_phone.in_(phones))
+    if not conditions:
+        return []
+    return [row[0] for row in db.query(EmergencyIncident.id).filter(or_(*conditions)).all()]
+
+
+def _erase(db: Session, users: list[User]) -> DeleteOutcome:
+    """Removes the check-in records of these people, the "marked themselves safe" notes those
+    records caused on incident timelines, and the phone number / name that came with them."""
+    user_ids = [u.id for u in users]
+    incident_ids = _all_reporter_incident_ids(db, users)  # worked out before the phone numbers are cleared
+    deleted = (
+        db.query(SafetyStatusUpdate)
+        .filter(SafetyStatusUpdate.user_id.in_(user_ids))
+        .delete(synchronize_session=False)
+    )
+    if incident_ids:
+        (
+            db.query(IncidentUpdate)
+            .filter(
+                IncidentUpdate.incident_id.in_(incident_ids),
+                IncidentUpdate.actor_id.is_(None),
+                IncidentUpdate.update_text == SAFE_NOTE,
+            )
+            .delete(synchronize_session=False)
+        )
+    for user in users:
+        user.phone = None
+        user.display_name = None
+    db.flush()
+    return DeleteOutcome(user_ids=user_ids, incident_ids=incident_ids, deleted=deleted)
+
+
+def delete_checkins_for_user(db: Session, user_id: str) -> Optional[DeleteOutcome]:
+    """None if this person has no check-in data to delete."""
+    user = db.get(User, user_id)
+    if user is None or not db.query(SafetyStatusUpdate).filter(SafetyStatusUpdate.user_id == user_id).first():
+        return None
+    return _erase(db, [user])
+
+
+def delete_all_checkins(db: Session) -> DeleteOutcome:
+    ids = [row[0] for row in db.query(SafetyStatusUpdate.user_id).distinct().all()]
+    users = db.query(User).filter(User.id.in_(ids)).all() if ids else []
+    outcome = _erase(db, users) if users else DeleteOutcome(user_ids=[], incident_ids=[], deleted=0)
+    outcome.cleared_all = True
+    return outcome
+
+
+# ----------------------------------------------------------------------------- live updates
+
 async def broadcast_outcome(db: Session, outcome: SafetyOutcome) -> None:
     """Tell connected Command Centers. Call only after the transaction has been committed."""
     for incident_id in outcome.incident_ids:
@@ -158,3 +229,16 @@ async def broadcast_outcome(db: Session, outcome: SafetyOutcome) -> None:
     open_incident = _reporter_incidents(db, user).order_by(EmergencyIncident.created_at.desc()).first()
     # Staff only: it names a person and carries their phone number and last known position.
     await manager.broadcast("safety_status", _checkin(user, update, open_incident).model_dump(), staff_only=True)
+
+
+async def broadcast_deleted(db: Session, outcome: DeleteOutcome) -> None:
+    """After a delete has been committed: refresh the incidents that showed the person as safe,
+    and tell staff dashboards to drop the check-ins."""
+    db.expire_all()  # the bulk deletes bypassed the session, so re-read before rebuilding responses
+    for incident_id in outcome.incident_ids:
+        incident = db.get(EmergencyIncident, incident_id)
+        if incident is not None:
+            await incident_view.broadcast_incident(db, "incident_updated", incident)
+    await manager.broadcast(
+        "safety_deleted", {"user_ids": outcome.user_ids, "cleared_all": outcome.cleared_all}, staff_only=True
+    )

@@ -1,11 +1,11 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app import incident_view, safety_service
 from app.auth import get_current_user, require_roles
 from app.database import get_db
-from app.models import EmergencyContact, SafetyStatusUpdate, User
+from app.models import EmergencyContact, SafetyStatusUpdate, User, UserRole
 from app.schemas import FamilyMemberStatusResponse, SafetyCheckinResponse, SafetyStatusRequest
 
 router = APIRouter(prefix="/api", tags=["safety"])
@@ -35,6 +35,35 @@ def list_safety_checkins(
     """Command Center only: everyone who has reported a status, latest first, with the phone
     number they chose to share so staff can reach them."""
     return safety_service.list_checkins(db)
+
+
+@router.delete("/safety/checkins/{user_id}")
+async def delete_safety_checkin(
+    user_id: str,
+    current_user: User = Depends(require_roles(UserRole.RESCUE_OPERATOR, UserRole.COMMAND_CENTER_ADMIN)),
+    db: Session = Depends(get_db),
+):
+    """Erase one person's check-in data: their status records, the "marked themselves safe" notes
+    those caused on incident timelines, and the phone number / name that came with them. The
+    incidents themselves are untouched; they just stop showing the person as safe."""
+    outcome = safety_service.delete_checkins_for_user(db, user_id)
+    if outcome is None:
+        raise HTTPException(status_code=404, detail="No check-in data for this person")
+    db.commit()
+    await safety_service.broadcast_deleted(db, outcome)
+    return {"deleted": outcome.deleted}
+
+
+@router.delete("/safety/checkins")
+async def clear_all_safety_checkins(
+    current_user: User = Depends(require_roles(UserRole.COMMAND_CENTER_ADMIN)),
+    db: Session = Depends(get_db),
+):
+    """Erase everyone's check-in data (administrators only — it can't be undone)."""
+    outcome = safety_service.delete_all_checkins(db)
+    db.commit()
+    await safety_service.broadcast_deleted(db, outcome)
+    return {"deleted": outcome.deleted, "people": len(outcome.user_ids)}
 
 
 @router.get("/family/{user_id}", response_model=list[FamilyMemberStatusResponse])

@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { api } from "../api/client";
 import { IncidentStatusBadge, SeverityBadge } from "../components/Badges";
 import { CallButton, PhoneLink, ReporterSafeBadge, formatUtcTime } from "../components/PhoneLink";
+import { IncidentPhotos } from "../components/IncidentPhotos";
 import type { IncidentResponse, IncidentStatus, IncidentType, ResourceRecommendation } from "../api/types";
 
 const TYPES: IncidentType[] = [
@@ -86,6 +87,7 @@ export function IncidentsPage({
             <thead>
               <tr>
                 <th>Type</th>
+                <th>Reporter</th>
                 <th>Severity</th>
                 <th>People</th>
                 <th>Status</th>
@@ -97,6 +99,13 @@ export function IncidentsPage({
               {filtered.map((i) => (
                 <tr key={i.id} onClick={() => setSelected(i)} style={{ cursor: "pointer" }}>
                   <td>{i.type.replace("_", " ")}</td>
+                  <td>
+                    {i.reporter_name ? <strong>{i.reporter_name}</strong> : <span style={{ color: "var(--text-dim)" }}>—</span>}
+                    {i.reporter_phone && <div style={{ fontSize: 12, color: "var(--text-dim)" }}>{i.reporter_phone}</div>}
+                    {(i.photo_ids ?? []).length > 0 && (
+                      <span title="The reporter attached a photo" style={{ fontSize: 12 }}>📷 {(i.photo_ids ?? []).length}</span>
+                    )}
+                  </td>
                   <td>
                     <SeverityBadge severity={i.severity} />
                   </td>
@@ -121,7 +130,7 @@ export function IncidentsPage({
               ))}
               {filtered.length === 0 && (
                 <tr>
-                  <td colSpan={6} style={{ textAlign: "center", color: "var(--text-dim)", padding: 24 }}>
+                  <td colSpan={7} style={{ textAlign: "center", color: "var(--text-dim)", padding: 24 }}>
                     No incidents match these filters.
                   </td>
                 </tr>
@@ -215,6 +224,7 @@ function IncidentDetail({
         <Row label="Needs" value={incident.needs || "—"} />
         <Row label="Location" value={incident.latitude ? `${incident.latitude.toFixed(4)}, ${incident.longitude?.toFixed(4)}` : "Unknown"} />
         <Row label="Source" value={incident.source} />
+        <Row label="Name" value={incident.reporter_name || "—"} />
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "3px 0" }}>
           <dt style={{ color: "var(--text-dim)" }}>Phone</dt>
           <dd style={{ margin: 0, fontWeight: 500 }}><PhoneLink phone={incident.reporter_phone} /></dd>
@@ -231,6 +241,7 @@ function IncidentDetail({
       {incident.reporter_phone && (
         <div style={{ margin: "8px 0" }}><CallButton phone={incident.reporter_phone} /></div>
       )}
+      <IncidentPhotos incidentId={incident.id} photoIds={incident.photo_ids ?? []} />
 
       <hr style={{ border: "none", borderTop: "1px solid var(--border)", margin: "12px 0" }} />
 
