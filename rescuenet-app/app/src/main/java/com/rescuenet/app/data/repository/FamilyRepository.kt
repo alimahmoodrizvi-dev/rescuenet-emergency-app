@@ -80,8 +80,8 @@ class FamilyRepository @Inject constructor(
         val location = withTimeoutOrNull(LOCATION_WAIT_MS) { locationProvider.getCurrentLocation() }
         // The person's own number, so the Command Center can match this "I'm safe" to the help
         // request they sent earlier (and call them). Re-validated before it is sent.
-        val phone = PhoneNumbers.normalize(settingsDataStore.myPhone.first())
-        val name = com.rescuenet.app.data.model.PersonNames.clean(settingsDataStore.myName.first())
+        val phone = bestEffort { PhoneNumbers.normalize(settingsDataStore.myPhone.first()) }
+        val name = bestEffort { com.rescuenet.app.data.model.PersonNames.clean(settingsDataStore.myName.first()) }
 
         syncQueueDao.enqueue(
             SyncQueueEntity(

@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.rescuenet.app.data.model.PersonNames
 import com.rescuenet.app.data.model.PhoneNumbers
+import com.rescuenet.app.data.repository.bestEffort
 import com.rescuenet.app.data.settings.SettingsDataStore
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.SharingStarted
@@ -28,17 +29,20 @@ class ContactInfoViewModel @Inject constructor(
 
     /** Saved tidied up; blank clears it. */
     fun saveName(raw: String) {
-        viewModelScope.launch { settings.setMyName(PersonNames.clean(raw) ?: "") }
+        // Typing in a field must never be able to crash the app, whatever goes wrong while saving.
+        viewModelScope.launch { bestEffort { settings.setMyName(PersonNames.clean(raw) ?: "") } }
     }
 
     /** Blank clears the saved number; a valid number is saved cleaned-up; anything else is ignored
      *  (the field shows an error and keeps what was saved before). */
     fun savePhone(raw: String) {
         viewModelScope.launch {
-            if (raw.isBlank()) {
-                settings.setMyPhone("")
-            } else {
-                PhoneNumbers.normalize(raw)?.let { settings.setMyPhone(it) }
+            bestEffort {
+                if (raw.isBlank()) {
+                    settings.setMyPhone("")
+                } else {
+                    PhoneNumbers.normalize(raw)?.let { settings.setMyPhone(it) }
+                }
             }
         }
     }

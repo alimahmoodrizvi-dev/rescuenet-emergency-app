@@ -60,8 +60,9 @@ class IncidentRepository @Inject constructor(
         incidentDao.upsert(entity)
 
         // The number the person chose to share so rescuers can call them back (blank = none).
-        val reporterPhone = settingsDataStore.myPhone.first().ifBlank { null }
-        val reporterName = com.rescuenet.app.data.model.PersonNames.clean(settingsDataStore.myName.first())
+        // Optional extras: if reading or tidying either one ever fails, the report still goes out without it.
+        val reporterPhone = bestEffort { settingsDataStore.myPhone.first().ifBlank { null } }
+        val reporterName = bestEffort { com.rescuenet.app.data.model.PersonNames.clean(settingsDataStore.myName.first()) }
         val payload = buildJsonPayload(entity, reporterPhone, reporterName)
         syncQueueDao.enqueue(
             SyncQueueEntity(
